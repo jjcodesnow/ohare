@@ -755,9 +755,8 @@ function step(dt){
     if(S.pos.y<=floor){
       if(isWater(S.pos.x,S.pos.z))return crash('Splash! You landed in Lake Michigan.');
       if(!S.gear)return crash('Belly landing! Always lower the gear before landing.');
-      if(S.vs<-5.5||Math.abs(S.roll)>.35||S.pitch<-.14)return crash('Too hard! The plane crashed.');
-      S.ground=true;S.pos.y=ply.gh;S.roll=0;const fpm=Math.round(-S.vs*196.85);
-      const rw=onRunway(S.pos.x,S.pos.z),grade=fpm<180?'Butter! ★★★':fpm<400?'Smooth ★★':fpm<700?'Firm ★':'Hard landing';
+      S.ground=true;S.pos.y=ply.gh;S.roll=0;S.pitch=Math.max(S.pitch,0);const fpm=Math.round(-S.vs*196.85);
+      const rw=onRunway(S.pos.x,S.pos.z),grade=fpm<180?'Butter! ★★★':fpm<400?'Smooth ★★':fpm<700?'Firm ★':'Bumpy landing';
       if(rw&&(S.best===null||fpm<S.best))S.best=fpm;
       msg(rw?`${grade} · ${fpm} ft/min. Throttle to zero to brake.`:`Landed off the runway (${fpm} ft/min). Aim for the runway next time!`,7);}
     if(S.pos.y>12000){S.pos.y=12000;S.pitch=Math.min(S.pitch,0);}}
