@@ -71,6 +71,7 @@ button.on{border-color:var(--ok);color:var(--ok)}
 <div id="thr" class="glass"><div id="thrFill"></div><div id="thrKnob"></div><span class="sl">THROTTLE</span></div>
 <div id="btns">
   <button id="bGear" class="on">Gear</button>
+  <button id="bRev">Reverse</button>
   <button id="bCam">Chase</button>
   <button id="bTime">Sunset</button>
   <button id="bSnd">Sound</button>
@@ -94,7 +95,7 @@ button.on{border-color:var(--ok);color:var(--ok)}
     <p id="wheelStat">No wheel found. Plug in your Logitech G29, then turn the wheel or press a pedal.</p>
     <button class="opt" id="bCal" style="width:100%;min-height:44px">Set up wheel &amp; pedals</button>
     <p style="margin-top:12px"><b>How to fly:</b> push the throttle up. At about 135 knots, pull the stick toward CLIMB. Tilt the stick sideways to bank and turn. To land, line up with the runway and watch the 4 lights on its left: 2 white + 2 red means you're on the right slope. Keep the gear down and touch down gently.</p>
-    <p><b>Keyboard:</b> arrows or WASD to steer · Q/E or −/+ for throttle · G gear · C camera · R restart.</p>
+    <p><b>Keyboard:</b> arrows or WASD to steer · Q/E or −/+ for throttle · G gear · X reverse · C camera · R restart.</p>
     <button class="go" id="bFly">Fly!</button>
   </div>
 </div>
@@ -718,12 +719,12 @@ function updAI(dt,t){for(const P of ai){
 // ======================= player =======================
 let ply=null,plane='UA:B777',startMode='takeoff',camMode=0,invert=false,started=false,built=false;
 const CAMS=['Chase','Cockpit','Orbit','Tower'];
-const S={pos:new THREE.Vector3(),yaw:0,pitch:0,roll:0,v:0,thr:0,gear:true,ground:true,crashed:false,vs:0,best:null,oob:false};
+const S={pos:new THREE.Vector3(),yaw:0,pitch:0,roll:0,v:0,thr:0,gear:true,ground:true,crashed:false,vs:0,best:null,oob:false,rev:false};
 const inp={kp:0,kr:0,sp:0,sr:0,wp:0,wr:0,br:0};let boom=null,landLight=null;
 function spawn(){
   if(ply)scene.remove(ply.G);ply=makePlane(...plane.split(':'));scene.add(ply.G);if(boom){scene.remove(boom.g1,boom.g2);boom=null;}
   if(!landLight){landLight=new THREE.SpotLight(0xfff2dd,0,900,.32,.5,1.2);scene.add(landLight);scene.add(landLight.target);}
-  Object.assign(S,{yaw:-Math.PI/2,roll:0,crashed:false,oob:false});
+  Object.assign(S,{yaw:-Math.PI/2,roll:0,crashed:false,oob:false,rev:false});$('bRev').classList.remove('on');
   if(startMode==='takeoff'){S.pos.set(PRW.x0+60,ply.gh,PRW.z);S.pitch=0;S.v=0;S.thr=0;S.gear=true;S.ground=true;msg('Cleared for takeoff, runway 9C. Push the throttle all the way up!',6);}
   else if(startMode==='landing'){S.pos.set(PRW.x0-4800,ply.gh+250,PRW.z);S.pitch=-.05;S.v=76;S.thr=.36;S.gear=true;S.ground=false;msg('Cleared to land, runway 9C. 2 white + 2 red lights = perfect slope.',7);}
   else{S.pos.set(33000,900,-9000);S.yaw=2.6;S.pitch=0;S.v=110;S.thr=.64;S.gear=false;S.ground=false;msg('Over Lake Michigan. Downtown Chicago is ahead, and O\'Hare is west of it.',7);}
@@ -737,13 +738,14 @@ function crash(why){S.crashed=true;S.v=0;ply.G.visible=false;msg(why+' Tap Menu 
 function step(dt){
   if(S.crashed){if(boom){boom.t+=dt;const k=Math.min(1,boom.t/1.2);boom.g1.scale.setScalar(20+k*150);boom.g1.material.opacity=1-k;boom.g2.scale.setScalar(20+boom.t*40);boom.g2.position.y+=dt*8;boom.g2.material.opacity=Math.max(0,.7-boom.t*.1);}return;}
   const pin=clamp(inp.sp+inp.kp+inp.wp,-1,1)*(invert?-1:1),rin=clamp(inp.sr+inp.kr+inp.wr,-1,1),VR=70,STALL=58;
-  let a=S.thr*12.5-.00055*S.v*S.v-(S.gear?.00022*S.v*S.v:0)-9.8*Math.sin(S.pitch);
+  if(!S.ground)S.rev=false;
+  let a=S.rev?S.thr*5-.6:S.thr*12.5-.00055*S.v*S.v-(S.gear?.00022*S.v*S.v:0)-9.8*Math.sin(S.pitch);
   if(S.ground)a-=inp.br*11+.35+(S.thr<.04?3.2:0)+(onPave(S.pos.x,S.pos.z)?0:2.5);
-  S.v=Math.max(0,S.v+a*dt);
+  S.v=Math.max(0,S.v+a*dt);if(S.rev)S.v=Math.min(S.v,9);
   if(S.ground){
-    S.roll*=Math.max(0,1-6*dt);S.yaw-=rin*(S.v<25?.45:S.v<50?.18:.07)*Math.min(1,S.v/6)*dt;
+    S.roll*=Math.max(0,1-6*dt);S.yaw-=(S.rev?-1:1)*rin*(S.v<25?.45:S.v<50?.18:.07)*Math.min(1,S.v/6)*dt;
     if(S.v>VR&&pin>.15)S.pitch+=pin*.32*dt;else S.pitch=Math.max(0,S.pitch-.45*dt);
-    const f=forward();S.pos.x+=f.x*S.v*dt;S.pos.z+=f.z*S.v*dt;S.pos.y=ply.gh;S.vs=0;
+    const f=forward(),sg=S.rev?-1:1;S.pos.x+=f.x*S.v*sg*dt;S.pos.z+=f.z*S.v*sg*dt;S.pos.y=ply.gh;S.vs=0;
     if(S.pitch>.07&&S.v>VR){S.ground=false;msg('Liftoff! Now raise the gear.',4);}
     const pv=onPave(S.pos.x,S.pos.z);if(S.v>5&&!pv&&!S.oob){S.oob=true;msg('Bumpy! You rolled onto the grass.',3);}if(pv)S.oob=false;
   }else{
@@ -788,10 +790,12 @@ function cycleCam(){camMode=(camMode+1)%4;$('bCam').textContent=CAMS[camMode];ca
 {const th=$('thr');let id=null;const upd=e=>{const r=th.getBoundingClientRect();setThr(1-(e.clientY-r.top-15)/(r.height-30));};
  th.addEventListener('pointerdown',e=>{id=e.pointerId;th.setPointerCapture(id);upd(e);});th.addEventListener('pointermove',e=>{if(e.pointerId===id)upd(e);});th.addEventListener('pointerup',()=>id=null);th.addEventListener('pointercancel',()=>id=null);}
 const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyG')toggleGear();if(e.code==='KeyC')cycleCam();if(e.code==='KeyR'&&started)spawn();if(e.code.startsWith('Arrow'))e.preventDefault();});
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyG')toggleGear();if(e.code==='KeyX')toggleRev();if(e.code==='KeyC')cycleCam();if(e.code==='KeyR'&&started)spawn();if(e.code.startsWith('Arrow'))e.preventDefault();});
 addEventListener('keyup',e=>{keys[e.code]=false;});
 function keyInput(dt){inp.kp=(keys.ArrowUp||keys.KeyW?1:0)-(keys.ArrowDown||keys.KeyS?1:0);inp.kr=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   if(keys.KeyE||keys.Equal||keys.ShiftLeft)setThr(S.thr+dt*.5);if(keys.KeyQ||keys.Minus||keys.ControlLeft)setThr(S.thr-dt*.5);}
+function toggleRev(){if(!started||S.crashed)return;if(!S.ground){msg('You can only back up on the ground.',2);return;}if(S.v>3){msg('Stop first (throttle to zero), then switch to reverse.',3);return;}S.rev=!S.rev;$('bRev').classList.toggle('on',S.rev);msg(S.rev?'Reverse: push the throttle to back up slowly.':'Forward',3);}
+$('bRev').onclick=toggleRev;
 $('bGear').onclick=toggleGear;$('bCam').onclick=cycleCam;
 $('bInv').onclick=()=>{invert=!invert;$('bInv').classList.toggle('on',invert);$('slUp').textContent=invert?'DIVE':'CLIMB';$('slDn').textContent=invert?'CLIMB':'DIVE';};
 const TORDER=['morning','noon','sunset','night'];
@@ -843,7 +847,7 @@ function wheelPoll(dt){const p=pickWheel();if(!p){if(WH.pad){WH.pad=null;wheelSt
   // pitch: paddles (right = nose up, left = nose down) or D-pad
   inp.wp=(B(5)||B(12)?1:0)-(B(4)||B(13)?1:0);
   const edge=(i,f)=>{const on=!!B(i);if(on&&!WH.btn[i])f();WH.btn[i]=on;};
-  edge(0,toggleGear);edge(3,cycleCam);edge(1,()=>{if(built)applyTime(TORDER[(TORDER.indexOf(timeKey)+1)%4]);});edge(2,()=>{setThr(0);});}
+  edge(0,toggleGear);edge(6,toggleRev);edge(3,cycleCam);edge(1,()=>{if(built)applyTime(TORDER[(TORDER.indexOf(timeKey)+1)%4]);});edge(2,()=>{setThr(0);});}
 $('bCal').onclick=calStart;
 $('bCalSkip').onclick=()=>{$('calOv').hidden=true;WH.step=-1;$('bCalSkip').textContent='Cancel';};
 
