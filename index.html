@@ -981,8 +981,8 @@ function apRun(dt){
   if(Math.abs(inp.sp)>.25||Math.abs(inp.sr)>.25||inp.kp||inp.kr||Math.abs(inp.wr)>.4||inp.wp||Math.abs(S.thr-AP.lastThr)>.07)return apOff('Autopilot off — you have control.');
   const P=S.pos,h=P.y-ply.gh;AP.br=0;
   if(AP.mode==='takeoff'){const ln=AP.line,s=(P.x-ln.x)*ln.u[0]+(P.z-ln.z)*ln.u[1],yd=yawTo(ln.x+ln.u[0]*(s+400),ln.z+ln.u[1]*(s+400));
-    if(S.ground){AP.r=-clamp(wrapA(yd-S.yaw)*3,-1,1);AP.p=S.v>72?.7:0;setThr(1);}
-    else{if(h>25)gearUp();AP.r=apBank(ln.yaw);AP.p=apPitch(S.v<88?5:9);apThr(112);if(h>90)apNext();}}
+    if(S.ground){AP.r=-clamp(wrapA(yd-S.yaw)*3,-1,1);AP.p=S.v>72?.7:0;setThr(1);if(S.v>72&&!AP.rot){AP.rot=1;msg('Rotate! Nose up.',2);}}
+    else{if(h>25)gearUp();AP.r=apBank(ln.yaw);AP.p=apPitch(S.v<88?5:9);apThr(112);if(h>250)apNext();}}
   else if(AP.mode==='nav'||AP.mode==='hold'){let yd=AP.hdg;
     if(AP.mode==='nav'){const t=NAV.tgt,dist=Math.hypot(t.x-P.x,t.z-P.z);yd=yawTo(t.x,t.z);
       if(dist<1500){if(!AP.arr){AP.arr=true;msg('Arrived: '+t.name+'. Circling overhead.',5);}yd=wrapA(yd+1.2);}else if(dist>2200)AP.arr=false;}
@@ -1010,7 +1010,7 @@ function setTarget(t){NAV.tgt=t;
 function apToggle(){if(!started||S.crashed)return;if(AP.on){apOff('Autopilot off.');return;}
   const t=NAV.tgt;AP.p=AP.r=AP.br=0;AP.arr=false;AP.alt=900;AP.hdg=S.yaw;
   if(S.ground){if(!RWS.some(r=>S.pos.x>r.x0-20&&S.pos.x<r.x1+20&&Math.abs(S.pos.z-r.z)<r.w/2+6)){msg('To auto-takeoff, line up on a runway first.',4);return;}
-    AP.line={x:S.pos.x,z:S.pos.z,u:[-Math.sin(S.yaw),-Math.cos(S.yaw)],yaw:S.yaw};AP.mode='takeoff';msg('Autopilot taking off.'+(t?' Destination: '+t.name+'.':' Pick a destination in Nav.'),5);}
+    AP.line={x:S.pos.x,z:S.pos.z,u:[-Math.sin(S.yaw),-Math.cos(S.yaw)],yaw:S.yaw};AP.mode='takeoff';AP.rot=0;msg('Autopilot taking off.'+(t?' Destination: '+t.name+'.':' Pick a destination in Nav.'),5);}
   else if(t&&t.rw){AP.mode='land';apLandInit(t.rw);msg('Autopilot: landing on runway '+t.rw.name+'.',5);}
   else if(t){AP.mode='nav';AP.alt=Math.max(S.pos.y,600);msg('Autopilot: flying to '+t.name+'.',4);}
   else{AP.mode='hold';AP.alt=Math.max(S.pos.y,300);msg('Autopilot: holding heading and altitude. Pick a destination in Nav.',4);}
