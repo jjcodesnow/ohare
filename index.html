@@ -90,12 +90,21 @@ button.on{border-color:var(--ok);color:var(--ok)}
     <div class="opts" id="optTime"></div>
     <h2>Graphics</h2>
     <div class="opts" id="optGfx"></div>
+    <h2>Steering wheel</h2>
+    <p id="wheelStat">No wheel found. Plug in your Logitech G29, then turn the wheel or press a pedal.</p>
+    <button class="opt" id="bCal" style="width:100%;min-height:44px">Set up wheel &amp; pedals</button>
     <p style="margin-top:12px"><b>How to fly:</b> push the throttle up. At about 135 knots, pull the stick toward CLIMB. Tilt the stick sideways to bank and turn. To land, line up with the runway and watch the 4 lights on its left: 2 white + 2 red means you're on the right slope. Keep the gear down and touch down gently.</p>
     <p><b>Keyboard:</b> arrows or WASD to steer · Q/E or −/+ for throttle · G gear · C camera · R restart.</p>
     <button class="go" id="bFly">Fly!</button>
   </div>
 </div>
 
+<div class="ov" id="calOv" hidden style="z-index:15">
+  <div class="box"><h1 style="font-size:30px">Wheel <em>setup</em></h1>
+    <p id="calMsg" style="font-size:17px;color:#fff"></p>
+    <p id="calSub"></p>
+    <button class="go" id="bCalSkip" style="background:rgba(255,255,255,.12);color:#fff;border:1px solid var(--line)">Cancel</button></div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -710,7 +719,7 @@ function updAI(dt,t){for(const P of ai){
 let ply=null,plane='UA:B777',startMode='takeoff',camMode=0,invert=false,started=false,built=false;
 const CAMS=['Chase','Cockpit','Orbit','Tower'];
 const S={pos:new THREE.Vector3(),yaw:0,pitch:0,roll:0,v:0,thr:0,gear:true,ground:true,crashed:false,vs:0,best:null,oob:false};
-const inp={kp:0,kr:0,sp:0,sr:0};let boom=null,landLight=null;
+const inp={kp:0,kr:0,sp:0,sr:0,wp:0,wr:0,br:0};let boom=null,landLight=null;
 function spawn(){
   if(ply)scene.remove(ply.G);ply=makePlane(...plane.split(':'));scene.add(ply.G);if(boom){scene.remove(boom.g1,boom.g2);boom=null;}
   if(!landLight){landLight=new THREE.SpotLight(0xfff2dd,0,900,.32,.5,1.2);scene.add(landLight);scene.add(landLight.target);}
@@ -727,9 +736,9 @@ function crash(why){S.crashed=true;S.v=0;ply.G.visible=false;msg(why+' Tap Menu 
   const g1=glow(0xff8a30,10),g2=glow(0x555555,10);g2.material.blending=THREE.NormalBlending;g2.material.opacity=.7;g1.position.copy(S.pos);g2.position.copy(S.pos);scene.add(g1,g2);boom={g1,g2,t:0};}
 function step(dt){
   if(S.crashed){if(boom){boom.t+=dt;const k=Math.min(1,boom.t/1.2);boom.g1.scale.setScalar(20+k*150);boom.g1.material.opacity=1-k;boom.g2.scale.setScalar(20+boom.t*40);boom.g2.position.y+=dt*8;boom.g2.material.opacity=Math.max(0,.7-boom.t*.1);}return;}
-  const pin=clamp(inp.sp+inp.kp,-1,1)*(invert?-1:1),rin=clamp(inp.sr+inp.kr,-1,1),VR=70,STALL=58;
+  const pin=clamp(inp.sp+inp.kp+inp.wp,-1,1)*(invert?-1:1),rin=clamp(inp.sr+inp.kr+inp.wr,-1,1),VR=70,STALL=58;
   let a=S.thr*12.5-.00055*S.v*S.v-(S.gear?.00022*S.v*S.v:0)-9.8*Math.sin(S.pitch);
-  if(S.ground)a-=.35+(S.thr<.04?3.2:0)+(onPave(S.pos.x,S.pos.z)?0:2.5);
+  if(S.ground)a-=inp.br*11+.35+(S.thr<.04?3.2:0)+(onPave(S.pos.x,S.pos.z)?0:2.5);
   S.v=Math.max(0,S.v+a*dt);
   if(S.ground){
     S.roll*=Math.max(0,1-6*dt);S.yaw-=rin*(S.v<25?.45:S.v<50?.18:.07)*Math.min(1,S.v/6)*dt;
@@ -797,6 +806,48 @@ opts($('optTime'),TORDER.map(k=>({v:k,t:TIMES[k].label,s:{morning:'Low golden su
 opts($('optGfx'),[{v:'hi',t:'High',s:'Shadows, sharpest'},{v:'lo',t:'Fast',s:'Smoother on phones'}],()=>HQ?'hi':'lo',v=>{HQ=v==='hi';if(built)applyGfx();});
 $('bFly').onclick=()=>{if(!built)return;$('ov').hidden=true;started=true;spawn();startAudio();};
 
+
+// ======================= Logitech G29 / racing wheel =======================
+const WH={pad:null,cal:null,step:-1,t:0,rest:null,used:[],btn:[]};
+try{WH.cal=JSON.parse(localStorage.getItem('g29cal')||'null');}catch(e){}
+const getPads=()=>{try{return Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(p=>p&&p.connected);}catch(e){return[];}};
+function pickWheel(){const ps=getPads();return ps.find(p=>/g29|g920|g923|g27|g25|wheel|driving force|racing/i.test(p.id))||ps.find(p=>p.axes.length>=4&&p.buttons.length>=12)||null;}
+function wheelStatus(){const el=$('wheelStat');if(!el)return;const p=WH.pad;
+  el.textContent=!p?'No wheel found. Plug in your Logitech G29, then turn the wheel or press a pedal.':WH.cal?'Wheel connected and set up. Wheel steers, gas = throttle, brake = brakes, right paddle = nose up, left paddle = nose down, X = gear, Triangle = camera, Circle = idle.':'Wheel connected. Tap "Set up" so the game knows which pedal is which.';}
+addEventListener('gamepadconnected',e=>{WH.pad=pickWheel();wheelStatus();if(WH.pad&&!WH.cal)msg('Wheel found! Open Menu and tap "Set up wheel & pedals".',6);else if(WH.pad)msg('Wheel connected.',3);});
+addEventListener('gamepaddisconnected',()=>{WH.pad=pickWheel();wheelStatus();inp.wp=inp.wr=inp.br=0;});
+const calSteps=[
+  ['Hands off the wheel and feet off the pedals.','Hold still for a second…'],
+  ['Press the GAS pedal all the way down.','Then let go.'],
+  ['Press the BRAKE pedal all the way down.','Then let go.'],
+  ['Turn the wheel to the RIGHT.','About a quarter turn is enough.']];
+function calStart(){const p=pickWheel();if(!p){$('calOv').hidden=false;$('calMsg').textContent='No wheel found.';$('calSub').textContent='Plug in the G29, turn the wheel, press a pedal, then try again. (Wheels only work in a desktop browser like Chrome or Edge.)';WH.step=-1;return;}
+  WH.pad=p;WH.step=0;WH.t=0;WH.rest=null;WH.used=[];WH.tmp={};calShow();$('calOv').hidden=false;}
+function calShow(){$('calMsg').textContent=calSteps[WH.step][0];$('calSub').textContent=calSteps[WH.step][1];}
+function calPoll(dt,p){const ax=p.axes;
+  if(WH.step===0){WH.t+=dt;if(WH.t>1.2){WH.rest=Array.from(ax);WH.step=1;WH.t=0;calShow();}return;}
+  let best=-1,bd=.5;for(let i=0;i<ax.length;i++){if(WH.used.includes(i))continue;const d=Math.abs(ax[i]-WH.rest[i]);if(d>bd){bd=d;best=i;}}
+  if(WH.step===1||WH.step===2){if(best>=0){const key=WH.step===1?'gas':'brake';WH.tmp[key]={i:best,r:WH.rest[best],f:ax[best]};WH.used.push(best);WH.step++;WH.t=0;calShow();}}
+  else if(WH.step===3&&best>=0){WH.tmp.steer={i:best,r:WH.rest[best],dir:Math.sign(ax[best]-WH.rest[best])||1};WH.cal=WH.tmp;
+    try{localStorage.setItem('g29cal',JSON.stringify(WH.cal));}catch(e){}
+    WH.step=-1;$('calMsg').textContent='All set!';$('calSub').textContent='Steer with the wheel. Gas and brake work like a car. Tap Cancel to close.';$('bCalSkip').textContent='Done';wheelStatus();}
+  // pedal full-press value follows the deepest press seen in its step
+  for(const k of['gas','brake']){const c=WH.tmp&&WH.tmp[k];if(c&&Math.abs(ax[c.i]-c.r)>Math.abs(c.f-c.r))c.f=ax[c.i];}}
+function pedal(c,ax){if(!c)return 0;const span=c.f-c.r;if(Math.abs(span)<.2)return 0;return clamp((ax[c.i]-c.r)/span,0,1);}
+function wheelPoll(dt){const p=pickWheel();if(!p){if(WH.pad){WH.pad=null;wheelStatus();}inp.wp=inp.wr=inp.br=0;return;}
+  if(!WH.pad){WH.pad=p;wheelStatus();}
+  if(WH.step>=0){calPoll(dt,p);return;}
+  const ax=p.axes,bt=p.buttons,B=i=>bt[i]&&bt[i].pressed,cal=WH.cal;
+  // steering: ~200 degrees of wheel turn = full bank / full rudder
+  const sc=cal&&cal.steer?cal.steer:{i:0,r:0,dir:1};let w=(ax[sc.i]-sc.r)*sc.dir;w=Math.abs(w)<.015?0:w;inp.wr=clamp(w*2.4,-1,1);
+  if(cal){const gas=pedal(cal.gas,ax);if(gas>.03)setThr(gas);inp.br=pedal(cal.brake,ax)>.05?pedal(cal.brake,ax):0;}else inp.br=0;
+  // pitch: paddles (right = nose up, left = nose down) or D-pad
+  inp.wp=(B(5)||B(12)?1:0)-(B(4)||B(13)?1:0);
+  const edge=(i,f)=>{const on=!!B(i);if(on&&!WH.btn[i])f();WH.btn[i]=on;};
+  edge(0,toggleGear);edge(3,cycleCam);edge(1,()=>{if(built)applyTime(TORDER[(TORDER.indexOf(timeKey)+1)%4]);});edge(2,()=>{setThr(0);});}
+$('bCal').onclick=calStart;
+$('bCalSkip').onclick=()=>{$('calOv').hidden=true;WH.step=-1;$('bCalSkip').textContent='Cancel';};
+
 // sound
 let AC=null,eng=null,muted=false;
 function startAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();const n=AC.sampleRate*2,buf=AC.createBuffer(1,n,AC.sampleRate),d=buf.getChannelData(0);let l=0;for(let i=0;i<n;i++){l=(l+.02*(Math.random()*2-1))/1.02;d[i]=l*3.5;}
@@ -829,7 +880,7 @@ function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);c
 addEventListener('resize',resize);
 let last=performance.now(),T=0;
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;T+=dt;
-  keyInput(dt);if(started)step(dt);updAI(dt,T);updCars(dt);updCam(dt);
+  keyInput(dt);wheelPoll(dt);if(started)step(dt);updAI(dt,T);updCars(dt);updCam(dt);
   if(ply)setPlaneLights(ply,T,true);
   const on=Math.sin(T*3)>0;if(window.__tb){__tb.g.visible=on;__tb.m.material.color.set(on?0xff2a20:0x5a1410);}
   if(night&&rabbit){const rp=rabbit.geometry.attributes.position;rp.setX(0,PRW.x0-720+((T*1800)%720));rp.needsUpdate=true;}
